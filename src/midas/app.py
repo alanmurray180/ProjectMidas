@@ -42,6 +42,7 @@ _RANGE_PRESETS = {
         # Overshoots the window so weekends and holidays still leave a full
         # span of trading days in the series.
         "spot_days": 35,
+        "returns_days": 30,
         "label": "30-day",
     },
     "12m": {
@@ -53,6 +54,7 @@ _RANGE_PRESETS = {
         # just inside the cap rather than overshooting it the way fred_days
         # above does.
         "spot_days": 364,
+        "returns_days": 365,
         "label": "12-month",
     },
 }
@@ -68,6 +70,7 @@ PANELS: tuple[tuple[str, str, str], ...] = (
     ("real_yield", "10Y real yield", "latest"),
     ("cpi", "CPI year-on-year", "latest"),
     ("vix", "VIX", "latest"),
+    ("gold_returns", "Gold rolling returns", "closes"),
     ("cot", "CFTC positioning", "report_date"),
     ("etf", "ETF scorecard", "total_score"),
     ("macro", "Macro scorecard", "total_score"),
@@ -87,6 +90,8 @@ _OPTIONAL_PANELS = frozenset({"wgc"})
 # for weeks on its Comtrade fallback with BAZG refusing every connection.
 PRIMARY_SOURCE = {
     "swiss_trade": "BAZG",
+    # IAU stands in when GLD fails; close enough to chart, but worth knowing.
+    "gold_returns": "GLD",
     # Either of these two CFTC filters selects the full-size COMEX gold
     # contract on its own; anything else is a loose name match that can
     # return several gold contracts per week, which is worth flagging even
@@ -777,6 +782,23 @@ def _fetch_vix(yahoo_range: str) -> dict | None:
         return {"error": str(exc)}
 
 
+def _fetch_gold_returns(display_days: int) -> dict | None:
+    """Daily gold closes for the rolling-average-return chart.
+
+    The page averages them itself, for whichever periods the reader picks,
+    so this ships prices rather than a drawn line.
+    """
+    try:
+        from midas.clients.gold_returns import fetch_gold_closes, returns_payload
+
+        ticker, rows = fetch_gold_closes()
+        out = returns_payload(ticker, rows, display_days)
+        out["source"] = ticker
+        return out
+    except Exception as exc:
+        return {"error": str(exc)}
+
+
 def _fetch_wgc_commentary() -> dict | None:
     try:
         from midas.clients.wgc import WGCETFClient
@@ -963,6 +985,7 @@ def build_context(period: str = "30d", links: dict | None = None) -> dict:
         "real_yield": _fetch_real_yield(preset["fred_days"]),
         "cpi": _fetch_cpi(preset["cpi_months"]),
         "vix": _fetch_vix(yr),
+        "gold_returns": _fetch_gold_returns(preset["returns_days"]),
         "cot": _fetch_cot_positions(),
         "etf": _fetch_etf_scorecard(),
         "macro": _fetch_macro_scorecard(),

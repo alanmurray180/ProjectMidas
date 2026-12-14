@@ -132,6 +132,91 @@
     .card.full-width {
       grid-column: 1 / -1;
     }
+    /* ---- Gold rolling average return ---------------------------------
+       Series colours are the first three slots of the reference dark
+       categorical palette, validated against the card surface: they pass
+       the colour-blind and normal-vision separation checks as a set. */
+    .gr-card {
+      --gr-1: #338ced;
+      --gr-2: #e76624;
+      --gr-3: #00a888;
+    }
+    .gr-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 0.8rem;
+      margin-bottom: 0.8rem;
+    }
+    .gr-controls label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .gr-controls input {
+      width: 6.5rem;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 5px;
+      color: var(--text);
+      font: inherit;
+      font-size: 0.9rem;
+      padding: 0.35rem 0.5rem;
+      text-transform: none;
+    }
+    .gr-controls input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+    .gr-controls input.invalid { border-color: var(--red); }
+    .gr-controls button {
+      background: transparent;
+      border: 1px solid rgba(212, 168, 67, 0.4);
+      border-radius: 5px;
+      color: var(--gold);
+      font: inherit;
+      font-size: 0.8rem;
+      padding: 0.4rem 0.7rem;
+      cursor: pointer;
+    }
+    .gr-swatch {
+      display: inline-block;
+      width: 14px;
+      height: 2px;
+      border-radius: 1px;
+      vertical-align: middle;
+      margin-right: 0.35rem;
+    }
+    .gr-plot {
+      position: relative;
+      background: rgba(255,255,255,0.03);
+      border-radius: 6px;
+      padding: 0.5rem 0.4rem 0.3rem;
+    }
+    .gr-plot svg { display: block; width: 100%; height: 260px; }
+    .gr-plot svg text { font-size: 11px; fill: var(--text-muted); }
+    .gr-plot svg text.gr-end { fill: var(--text); font-weight: 600; }
+    .gr-tip {
+      position: absolute;
+      pointer-events: none;
+      background: #0f0f23;
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 6px;
+      padding: 0.45rem 0.6rem;
+      font-size: 0.8rem;
+      white-space: nowrap;
+      display: none;
+      z-index: 2;
+    }
+    .gr-tip .gr-tip-date { color: var(--text-muted); margin-bottom: 0.2rem; }
+    .gr-tip .gr-tip-row strong { font-variant-numeric: tabular-nums; margin-right: 0.35rem; }
+    .gr-tip .gr-tip-row span { color: var(--text-muted); }
+    .gr-table { margin-top: 0.8rem; }
+    .gr-table td.num, .gr-table th.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
     /* ---- COT positioning card ----------------------------------------
        A wide table of contract counts: numbers right-aligned and tabular so
        the columns line up, and the whole thing scrollable rather than
@@ -927,6 +1012,49 @@
       {% endif %}
     </div>
 
+    <!-- Gold rolling average return (full width) -->
+    <div class="card full-width gr-card" id="gold-returns">
+      <h2>Gold &mdash; Rolling Average Return</h2>
+      {% if gold_returns and not gold_returns.get('error') %}
+        <div class="meta" style="margin-bottom: 0.9rem;">
+          Mean daily return over the trailing <em>N</em> trading days, annualised
+          (&times;{{ gold_returns.trading_days }}) &middot; {{ gold_returns.ticker }} daily closes,
+          a spot proxy net of its ~0.4% a year fee &middot; {{ range_label }} view from
+          {{ gold_returns.display_from }} to {{ gold_returns.latest_date }}
+        </div>
+        <form class="gr-controls" onsubmit="return false;">
+          {% for i in range(3) %}
+            <label>
+              <span><span class="gr-swatch" style="background: var(--gr-{{ i + 1 }});"></span>Period {{ i + 1 }} (days)</span>
+              <input type="number" inputmode="numeric" min="2" max="{{ gold_returns.max_period }}" step="1"
+                     data-slot="{{ i }}" placeholder="off"
+                     value="{{ gold_returns.default_periods[i] }}"
+                     aria-label="Moving average period {{ i + 1 }}, trading days">
+            </label>
+          {% endfor %}
+          <button type="button" data-gr-reset>Reset</button>
+          <span class="meta" style="margin: 0 0 0.35rem;">2&ndash;{{ gold_returns.max_period }} trading days; leave blank to hide a line</span>
+        </form>
+        <div class="gr-plot">
+          <svg role="img" aria-label="Gold rolling average return chart"></svg>
+          <div class="gr-tip" aria-hidden="true"></div>
+        </div>
+        {# The table is the chart's readable twin: latest value for each line,
+           and where it sits against the window shown. #}
+        <table class="gr-table">
+          <thead>
+            <tr><th>Period</th><th class="num">Latest</th><th class="num">Low</th><th class="num">High</th><th class="num">Start of view</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <script type="application/json" class="gr-data">{{ gold_returns | tojson }}</script>
+      {% elif gold_returns and gold_returns.get('error') %}
+        <div class="error-msg">{{ gold_returns.error }}</div>
+      {% else %}
+        <div class="error-msg">No data available</div>
+      {% endif %}
+    </div>
+
     <!-- COT Positioning (full width) -->
     <div class="card full-width">
       <h2>CFTC COT Positioning &mdash; Contracts by Side</h2>
@@ -1518,6 +1646,252 @@
       {% endif %}
     {% endif %}
   </footer>
+
+  <script>
+  /* Gold rolling average return.  The page is static, so the periods the
+     reader picks cannot go back to a server: the build ships daily closes
+     and the averaging happens here.  The sum mirrors
+     midas.clients.gold_returns.rolling_average_return. */
+  (function () {
+    "use strict";
+
+    var card = document.getElementById("gold-returns");
+    var dataEl = card && card.querySelector(".gr-data");
+    if (!dataEl) { return; }
+    var data = JSON.parse(dataEl.textContent);
+    var svg = card.querySelector(".gr-plot svg");
+    var tip = card.querySelector(".gr-tip");
+    var tbody = card.querySelector(".gr-table tbody");
+    var inputs = Array.prototype.slice.call(card.querySelectorAll("input[data-slot]"));
+    var NS = "http://www.w3.org/2000/svg";
+    var COLOURS = ["var(--gr-1)", "var(--gr-2)", "var(--gr-3)"];
+    var STORE = "midas.goldReturns.periods";
+
+    var closes = data.closes;
+    var dates = data.dates;
+    var start = dates.indexOf(data.display_from);
+    if (start < 0) { start = 0; }
+
+    // Daily simple returns, one per close; the first has none.
+    var rets = [null];
+    for (var i = 1; i < closes.length; i++) {
+      rets.push(closes[i - 1] ? closes[i] / closes[i - 1] - 1 : 0);
+    }
+
+    function rolling(period) {
+      var out = new Array(closes.length).fill(null);
+      var running = 0;
+      for (var i = 1; i < closes.length; i++) {
+        running += rets[i];
+        if (i > period) { running -= rets[i - period]; }
+        if (i >= period) { out[i] = running / period * data.trading_days; }
+      }
+      return out;
+    }
+
+    function parsePeriod(input) {
+      var raw = input.value.trim();
+      if (raw === "") { input.classList.remove("invalid"); return null; }
+      var n = Number(raw);
+      var ok = Number.isInteger(n) && n >= 2 && n <= data.max_period;
+      input.classList.toggle("invalid", !ok);
+      return ok ? n : null;
+    }
+
+    function pct(v, signed) {
+      if (v === null || v === undefined) { return "\u2014"; }
+      var s = (v * 100).toFixed(1) + "%";
+      return signed && v > 0 ? "+" + s : s;
+    }
+
+    function el(name, attrs, parent) {
+      var node = document.createElementNS(NS, name);
+      for (var k in attrs) { node.setAttribute(k, attrs[k]); }
+      if (parent) { parent.appendChild(node); }
+      return node;
+    }
+
+    function fmtDate(iso) {
+      var d = new Date(iso + "T00:00:00Z");
+      return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" });
+    }
+
+    // Round numbers for the y axis: about five gridlines on a 1/2/5 step.
+    function ticks(lo, hi) {
+      var raw = (hi - lo) / 5 || 0.01;
+      var mag = Math.pow(10, Math.floor(Math.log10(raw)));
+      var step = [1, 2, 5, 10].map(function (m) { return m * mag; })
+        .find(function (s) { return s >= raw; });
+      var out = [];
+      for (var v = Math.ceil(lo / step) * step; v <= hi + 1e-12; v += step) {
+        out.push(Math.round(v / step) * step);
+      }
+      return out;
+    }
+
+    var series = [];
+
+    function draw() {
+      var periods = inputs.map(parsePeriod);
+      try { localStorage.setItem(STORE, JSON.stringify(inputs.map(function (x) { return x.value.trim(); }))); } catch (e) {}
+
+      // Colour follows the slot, not the rank, so hiding one line never
+      // repaints the others.
+      series = [];
+      periods.forEach(function (p, slot) {
+        if (p) {
+          series.push({ period: p, slot: slot, values: rolling(p).slice(start) });
+        }
+      });
+      var shownDates = dates.slice(start);
+      var n = shownDates.length;
+
+      while (svg.firstChild) { svg.removeChild(svg.firstChild); }
+      tbody.textContent = "";
+      tip.style.display = "none";
+      var W = svg.clientWidth || 800, H = svg.clientHeight || 260;
+      svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+      var padL = 46, padR = 64, padT = 10, padB = 22;
+      var pw = W - padL - padR, ph = H - padT - padB;
+
+      var all = [];
+      series.forEach(function (s) { s.values.forEach(function (v) { if (v !== null) { all.push(v); } }); });
+      if (!series.length || !all.length) {
+        var t = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, svg);
+        t.textContent = series.length ? "Not enough history for these periods" : "Enter a period to plot";
+        return;
+      }
+      var lo = Math.min(0, Math.min.apply(null, all));
+      var hi = Math.max(0, Math.max.apply(null, all));
+      var padY = (hi - lo) * 0.06 || 0.01;
+      lo -= padY; hi += padY;
+      function x(i) { return padL + (n > 1 ? i / (n - 1) : 0.5) * pw; }
+      function y(v) { return padT + (hi - v) / (hi - lo) * ph; }
+
+      // Recessive grid, with the zero line the only one drawn heavier.
+      ticks(lo, hi).forEach(function (v) {
+        el("line", { x1: padL, x2: padL + pw, y1: y(v), y2: y(v),
+          stroke: v === 0 ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.07)",
+          "stroke-dasharray": v === 0 ? "4 4" : "" }, svg);
+        var lab = el("text", { x: padL - 6, y: y(v) + 4, "text-anchor": "end" }, svg);
+        lab.textContent = (v * 100).toFixed(Math.abs(v) < 0.1 && v !== 0 ? 1 : 0) + "%";
+      });
+      [0, Math.floor((n - 1) / 2), n - 1].forEach(function (i, k) {
+        var lab = el("text", { x: x(i), y: H - 6, "text-anchor": ["start", "middle", "end"][k] }, svg);
+        lab.textContent = fmtDate(shownDates[i]);
+      });
+
+      var ends = [];
+      series.forEach(function (s) {
+        var d = "", pen = false;
+        s.values.forEach(function (v, i) {
+          if (v === null) { pen = false; return; }
+          d += (pen ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1);
+          pen = true;
+        });
+        el("path", { d: d, fill: "none", stroke: COLOURS[s.slot], "stroke-width": 2,
+          "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+        var last = s.values[n - 1];
+        if (last !== null) { ends.push({ s: s, y: y(last) }); }
+
+        var shown = s.values.filter(function (v) { return v !== null; });
+        var row = document.createElement("tr");
+        var first = s.values.find(function (v) { return v !== null; });
+        [
+          null,
+          pct(last, true),
+          pct(Math.min.apply(null, shown), true),
+          pct(Math.max.apply(null, shown), true),
+          pct(first, true)
+        ].forEach(function (text, k) {
+          var td = document.createElement("td");
+          if (k === 0) {
+            var sw = document.createElement("span");
+            sw.className = "gr-swatch";
+            sw.style.background = COLOURS[s.slot];
+            td.appendChild(sw);
+            td.appendChild(document.createTextNode(s.period + "-day"));
+          } else {
+            td.className = "num";
+            td.textContent = text;
+          }
+          row.appendChild(td);
+        });
+        tbody.appendChild(row);
+      });
+
+      // Direct labels at the line ends, nudged apart so they never overlap.
+      ends.sort(function (a, b) { return a.y - b.y; });
+      for (var k = 1; k < ends.length; k++) {
+        if (ends[k].y - ends[k - 1].y < 13) { ends[k].y = ends[k - 1].y + 13; }
+      }
+      ends.forEach(function (e) {
+        var lab = el("text", { x: padL + pw + 6, y: Math.min(e.y + 4, H - padB), "class": "gr-end" }, svg);
+        lab.textContent = e.s.period + "d";
+      });
+
+      // Crosshair: snaps to the nearest day; the tooltip lists every line.
+      var hair = el("line", { y1: padT, y2: padT + ph, stroke: "rgba(255,255,255,0.4)",
+        "stroke-width": 1, visibility: "hidden" }, svg);
+      var hit = el("rect", { x: padL, y: padT, width: pw, height: ph, fill: "transparent" }, svg);
+      function move(evt) {
+        var box = svg.getBoundingClientRect();
+        var px = (evt.clientX - box.left) * (W / box.width);
+        var i = Math.max(0, Math.min(n - 1, Math.round((px - padL) / pw * (n - 1))));
+        hair.setAttribute("x1", x(i)); hair.setAttribute("x2", x(i));
+        hair.setAttribute("visibility", "visible");
+        tip.textContent = "";
+        var head = document.createElement("div");
+        head.className = "gr-tip-date";
+        head.textContent = fmtDate(shownDates[i]);
+        tip.appendChild(head);
+        series.forEach(function (s) {
+          var r = document.createElement("div");
+          r.className = "gr-tip-row";
+          var sw = document.createElement("span");
+          sw.className = "gr-swatch";
+          sw.style.background = COLOURS[s.slot];
+          var strong = document.createElement("strong");
+          strong.textContent = pct(s.values[i], true);
+          var name = document.createElement("span");
+          name.textContent = s.period + "-day";
+          r.appendChild(sw); r.appendChild(strong); r.appendChild(name);
+          tip.appendChild(r);
+        });
+        tip.style.display = "block";
+        var left = x(i) / W * box.width + 14;
+        if (left + tip.offsetWidth > box.width) { left -= tip.offsetWidth + 28; }
+        tip.style.left = left + "px";
+        tip.style.top = "12px";
+      }
+      hit.addEventListener("pointermove", move);
+      hit.addEventListener("pointerleave", function () {
+        hair.setAttribute("visibility", "hidden");
+        tip.style.display = "none";
+      });
+    }
+
+    // A reader's periods survive the page's own auto-reload on a new build.
+    try {
+      var saved = JSON.parse(localStorage.getItem(STORE) || "null");
+      if (Array.isArray(saved) && saved.length === inputs.length) {
+        inputs.forEach(function (inp, k) { inp.value = saved[k]; });
+      }
+    } catch (e) {}
+
+    inputs.forEach(function (inp) { inp.addEventListener("input", draw); });
+    card.querySelector("[data-gr-reset]").addEventListener("click", function () {
+      inputs.forEach(function (inp, k) { inp.value = data.default_periods[k]; });
+      draw();
+    });
+    var resizeTimer;
+    window.addEventListener("resize", function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(draw, 100);
+    });
+    draw();
+  })();
+  </script>
 
   <script>
   (function () {
