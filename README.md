@@ -109,6 +109,23 @@ Two caveats worth remembering when reading the card:
   contract per week. The card names the contract it is showing, and the
   health report flags a run served by a fallback filter.
 
+## Gold rolling average return
+
+A full-width card plots the mean daily return over a trailing window of
+*N* trading days, annualised (×252), for up to three windows — 21, 63 and
+252 days by default. The reader edits the periods in the page (2–504 days,
+blank hides a line) and the choice is remembered in the browser. The page
+is static, so the build ships the daily closes and the page does the
+averaging; `midas.clients.gold_returns.rolling_average_return` is the
+reference for that sum. The display span follows the 30-day / 12-month
+toggle.
+
+The series is **GLD**, not the GC=F futures the ratio card uses: a
+continuous futures series jumps by the carry at every roll, and a daily
+return average counts each jump as return. GLD has no roll; its ~0.4% a
+year fee is a constant drag of about that on the annualised figure. IAU is
+the fallback, and the health report flags a run served by it.
+
 ## Deployment (GitHub Pages)
 
 The dashboard is published as a static site. `scripts/build_static.py` fetches
